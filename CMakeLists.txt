@@ -11,6 +11,24 @@ endif()
 set(UHD_ROOT "C:/Program Files/UHD" CACHE PATH "Path to UHD install")
 
 add_executable(usrp_reader main.cpp)
+add_library(usrp-sweep SHARED
+        usrp_sweep.cpp
+        usrp_sweep.h
+)
+
+if(UNIX AND NOT APPLE)
+    set_target_properties(usrp-sweep PROPERTIES POSITION_INDEPENDENT_CODE ON)
+endif()
+
+target_compile_definitions(usrp-sweep PRIVATE USRP_SWEEP_BUILD_DLL)
+target_compile_definitions(usrp-sweep PRIVATE ADD_EXPORTS)
+set_target_properties(usrp-sweep PROPERTIES
+        OUTPUT_NAME "usrp-sweep"
+)
+if(WIN32)
+    # Экспортировать все public symbols (просто для прототипа)
+    set_target_properties(usrp-sweep PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+endif()
 
 # UHD вручную
 target_include_directories(usrp_reader PRIVATE "${UHD_ROOT}/include")
