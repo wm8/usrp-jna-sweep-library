@@ -10,11 +10,11 @@ add_library(usrp-sweep SHARED
         usrp_sweep.h
 )
 
-if(MSVC)
+#if(MSVC)
 #    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
-    target_compile_options(usrp-sweep PRIVATE /Zi /Od)
-    target_link_options(usrp-sweep PRIVATE /DEBUG)
-endif()
+#    target_compile_options(usrp-sweep PRIVATE /Zi /Od)
+#    target_link_options(usrp-sweep PRIVATE /DEBUG)
+#endif()
 
 set(UHD_ROOT "C:/Program Files/UHD" CACHE PATH "Path to UHD install")
 
@@ -39,15 +39,6 @@ endif()
 target_include_directories(usrp_reader PRIVATE "${UHD_ROOT}/include")
 target_link_directories(usrp_reader PRIVATE "${UHD_ROOT}/lib")
 target_link_libraries(usrp_reader PRIVATE uhd)
-
-target_compile_options(usrp-sweep PRIVATE
-        $<$<CONFIG:Debug>:-O0 -g3 -ggdb -fno-omit-frame-pointer>
-)
-
-# На всякий случай: не даём линкеру “выпиливать” символы
-target_link_options(usrp-sweep PRIVATE
-        $<$<CONFIG:Debug>:-Wl,--no-undefined>
-)
 
 # Boost (нужен для headers UHD)
 find_package(Boost REQUIRED)

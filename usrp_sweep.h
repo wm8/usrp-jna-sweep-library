@@ -51,6 +51,9 @@ extern "C" {
   // Stop sweep loop
   ADDAPI void ADDCALL usrp_sweep_lib_stop(void);
 
+
+  ADDAPI void ADDCALL usrp_sweep_lib_unload(void);
+
 #ifdef __cplusplus
 }
 #endif

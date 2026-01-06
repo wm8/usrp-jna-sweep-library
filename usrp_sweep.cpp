@@ -6,6 +6,8 @@
 #include <thread>
 #include <vector>
 #include <mutex>
+#include <fstream>
+#include <iostream>
 
 static std::atomic<bool> g_running{false};
 static usrp_fft_power_callback_t g_cb = nullptr;
@@ -25,10 +27,14 @@ struct Params {
 
 static std::mutex g_params_mtx;
 static Params g_params;
+static void log(const char* msg) {
+    std::ofstream f("C:\\projects\\usrp_reader\\cmake-build-debug-visual-studio\\usrp_sweep_log.txt", std::ios::app);
+    f << msg << std::endl;
+}
 
 extern "C" void ADDCALL usrp_sweep_lib_init(void) {
     // Placeholder: later init UHD, set logging, etc.
-
+    log("usrp_sweep_lib_init");
 }
 
 static void worker_loop() {
@@ -87,11 +93,12 @@ extern "C" int ADDCALL usrp_sweep_lib_start(
     int32_t enableAntennaLNA,
     const char* serial_number
 ) {
+    log("Starting usrp_sweep_lib");
+    std::cout << "Starting usrp_sweep_lib " << "\n";
     // Only one instance supported
     if (g_running.load()) {
         return 1; // already running
     }
-
     g_cb = cb;
 
     {
@@ -117,4 +124,12 @@ extern "C" void ADDCALL usrp_sweep_lib_stop(void) {
 
     g_running.store(false);
     g_cb = nullptr;
+}
+
+extern "C" void ADDCALL usrp_sweep_lib_unload(void) {
+
+    std::cout << "Unload" << std::endl;
+    usrp_sweep_lib_stop();
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    std::cout << "Unloaded" << std::endl;
 }
