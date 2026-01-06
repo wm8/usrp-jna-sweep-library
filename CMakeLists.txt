@@ -4,17 +4,21 @@ project(usrp_reader LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-if(MSVC)
-    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
-endif()
-
-set(UHD_ROOT "C:/Program Files/UHD" CACHE PATH "Path to UHD install")
-
 add_executable(usrp_reader main.cpp)
 add_library(usrp-sweep SHARED
         usrp_sweep.cpp
         usrp_sweep.h
 )
+
+if(MSVC)
+#    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+    target_compile_options(usrp-sweep PRIVATE /Zi /Od)
+    target_link_options(usrp-sweep PRIVATE /DEBUG)
+endif()
+
+set(UHD_ROOT "C:/Program Files/UHD" CACHE PATH "Path to UHD install")
+
+
 
 if(UNIX AND NOT APPLE)
     set_target_properties(usrp-sweep PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -23,6 +27,7 @@ endif()
 target_compile_definitions(usrp-sweep PRIVATE USRP_SWEEP_BUILD_DLL)
 target_compile_definitions(usrp-sweep PRIVATE ADD_EXPORTS)
 set_target_properties(usrp-sweep PROPERTIES
+        PREFIX ""
         OUTPUT_NAME "usrp-sweep"
 )
 if(WIN32)
@@ -35,6 +40,14 @@ target_include_directories(usrp_reader PRIVATE "${UHD_ROOT}/include")
 target_link_directories(usrp_reader PRIVATE "${UHD_ROOT}/lib")
 target_link_libraries(usrp_reader PRIVATE uhd)
 
+target_compile_options(usrp-sweep PRIVATE
+        $<$<CONFIG:Debug>:-O0 -g3 -ggdb -fno-omit-frame-pointer>
+)
+
+# На всякий случай: не даём линкеру “выпиливать” символы
+target_link_options(usrp-sweep PRIVATE
+        $<$<CONFIG:Debug>:-Wl,--no-undefined>
+)
 
 # Boost (нужен для headers UHD)
 find_package(Boost REQUIRED)
