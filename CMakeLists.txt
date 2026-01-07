@@ -4,7 +4,8 @@ project(usrp_reader LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_executable(usrp_reader main.cpp)
+add_executable(usrp_reader main.cpp
+        usrp_config.h)
 add_library(usrp-sweep SHARED
         usrp_sweep.cpp
         usrp_sweep.h

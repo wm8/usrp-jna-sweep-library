@@ -13,18 +13,14 @@
 #include <string>
 #include <vector>
 
+#include "usrp_config.h"
+
 # define M_PI		3.14159265358979323846	/* pi */
 
 static volatile bool g_stop = false;
 static void sigint_handler(int) { g_stop = true; }
 
-struct RxConfig {
-    std::string args = "";
-    double rate_hz = 56e6;
-    double bw_hz   = 56e6;
-    double gain_db = 30.0;
-    size_t channel = 0;
-};
+
 
 static void discard_samples(uhd::rx_streamer::sptr rx_stream,
                             std::vector<std::complex<float>>& buff,
@@ -95,8 +91,6 @@ std::pair<size_t,size_t> band_view(const std::vector<double>& freq,
 int main() {
     std::signal(SIGINT, sigint_handler);
     uhd::set_thread_priority_safe();
-
-    RxConfig cfg;
 
     std::vector<double> centers_hz = {95e6, 145e6, 195e6, 245e6, 295e6};
 
