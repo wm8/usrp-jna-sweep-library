@@ -3,8 +3,15 @@ project(usrp_reader LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(MSVC)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+endif()
 
 add_executable(usrp_reader main.cpp
+        usrp_sweep_listener.cpp
+        usrp_sweep_listener.h
+        usrp_sweep_plan.cpp
+        usrp_sweep_plan.h
         usrp_config.h)
 add_library(usrp-sweep SHARED
         usrp_sweep.cpp
