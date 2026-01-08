@@ -24,6 +24,13 @@ add_library(usrp-sweep SHARED
         jna_callback.h
 )
 
+add_library(blank-usrp-sweep SHARED
+        blank_usrp_lib.cpp
+        blank_usrp_lib.h
+        usrp_config.h
+        jna_callback.h
+)
+
 #if(MSVC)
 #    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 #    target_compile_options(usrp-sweep PRIVATE /Zi /Od)
@@ -49,6 +56,7 @@ set_target_properties(usrp-sweep PROPERTIES
 if(WIN32)
     # Экспортировать все public symbols (просто для прототипа)
     set_target_properties(usrp-sweep PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+    set_target_properties(usrp_reader PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 endif()
 
 # UHD вручную
