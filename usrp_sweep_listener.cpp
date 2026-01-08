@@ -231,6 +231,7 @@ bool get_one_sweep(double start_hz, double end_hz, int NFFT, const double df, co
 
 void start_sweep_listening(double start_hz, double end_hz, int NFFT, double gain_db, usrp_fft_power_callback_t callback)
 {
+    g_stop.store(false);
     double guard_hz = 3e6;
     double step_hz  = 0.0; // 0 => step = usable_bw
     const double fft_bin_width_hz = cfg.rate_hz / double(NFFT);
