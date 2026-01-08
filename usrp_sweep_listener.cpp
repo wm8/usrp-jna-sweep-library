@@ -144,7 +144,7 @@ bool same_center(double a, double b) {
     return std::abs(a - b) < 0.5; // 0.5 Hz допуск
 }
 
-bool get_one_sweep(double start_hz, double end_hz, int NFFT, const double df, const size_t discard_samps,
+bool get_one_sweep(double start_hz, double end_hz, int NFFT, const double df, const size_t discard_samps, double scale2,
     std::vector<float>& hann, std::vector<std::complex<float>>& fft_in,
     std::vector<std::complex<float>>& fft_out, fftwf_plan& plan, uhd::rx_streamer::sptr& rx_stream,
     SweepPlan& plan_sweep, SweepData& sweep_data) {
@@ -196,7 +196,7 @@ bool get_one_sweep(double start_hz, double end_hz, int NFFT, const double df, co
             }
         }
 
-        const float eps = 1e-12f;
+        const float eps = 1e-20f;
 
         size_t ks_begin = step.ks_begin;
         if (step.drop_first_bin && ks_begin < step.ks_end) ks_begin += 1;
@@ -205,7 +205,8 @@ bool get_one_sweep(double start_hz, double end_hz, int NFFT, const double df, co
             const size_t k = (ks + (NFFT/2)) % NFFT;
 
             const float p_avg = p_sum[k] / float(M);
-            const float db = 10.0f * std::log10(p_avg + eps);
+            const float p_norm = p_avg / scale2;
+            const float db = 10.0f * std::log10(p_norm + eps);
             const double f_hz = center + (double(ks) - double(NFFT)/2.0) * df;
 
             if (f_hz + 0.5*df < start_hz) {
@@ -280,12 +281,18 @@ void start_sweep_listening(double start_hz, double end_hz, int NFFT, double gain
 
     const size_t expected_bins = size_t(std::ceil((end_hz - start_hz) / fft_bin_width_hz)) + 4;
     SweepData sweep_data(expected_bins);
+    float cg = 0.0f;
+    for (float w : hann) cg += w;
+    cg /= float(NFFT);
+
+    // масштаб для мощности (поскольку ты в power: |FFT|^2)
+    const float scale2 = (float(NFFT) * cg) * (float(NFFT) * cg);
     while (!g_stop.load()) {
         sweep_data.reset();
         using clock = std::chrono::steady_clock;
         auto t_sweep0 = clock::now();
 
-        if (!get_one_sweep(start_hz, end_hz, NFFT, fft_bin_width_hz, discard_samps, hann, fft_in, fft_out, plan, rx_stream, plan_sweep, sweep_data)) {
+        if (!get_one_sweep(start_hz, end_hz, NFFT, fft_bin_width_hz, discard_samps, scale2, hann, fft_in, fft_out, plan, rx_stream, plan_sweep, sweep_data)) {
             /*fftwf_destroy_plan(plan);
             return;*/
         }
