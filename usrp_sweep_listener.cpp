@@ -3,7 +3,8 @@
 //
 
 #include "usrp_sweep_listener.h"
-
+#include <uhd/version.hpp>
+#include <cstdlib>
 # define M_PI		3.14159265358979323846	/* pi */
 const size_t M = 1; // пока без усреднения
 double prev_center = std::numeric_limits<double>::quiet_NaN();
@@ -12,17 +13,91 @@ double prev_center = std::numeric_limits<double>::quiet_NaN();
 std::atomic_bool g_stop{false};
 static std::shared_ptr<uhd::usrp::multi_usrp> usrp;
 
-void init_sweep_listener() {
-    uhd::set_thread_priority_safe();
-    std::cout << "Creating USRP with args: '" << cfg.args << "'\n";
-    usrp = uhd::usrp::multi_usrp::make(cfg.args);
+
+
+#ifdef _WIN32
+#include <windows.h>
+#include <dbghelp.h>
+#include <atomic>
+
+#pragma comment(lib, "Dbghelp.lib")
+
+static std::atomic<bool> g_installed{false};
+
+static LONG WINAPI VectoredHandler(PEXCEPTION_POINTERS ep)
+{
+    CreateDirectoryW(L"C:\\temp", nullptr);
+
+    HANDLE hFile = CreateFileW(
+        L"C:\\temp\\usrp_sweep_crash.dmp",
+        GENERIC_WRITE,
+        0,
+        nullptr,
+        CREATE_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr
+    );
+
+    if (hFile != INVALID_HANDLE_VALUE) {
+        MINIDUMP_EXCEPTION_INFORMATION mei{};
+        mei.ThreadId = GetCurrentThreadId();
+        mei.ExceptionPointers = ep;
+        mei.ClientPointers = FALSE;
+
+        MiniDumpWriteDump(
+            GetCurrentProcess(),
+            GetCurrentProcessId(),
+            hFile,
+            MiniDumpWithFullMemory,
+            &mei,
+            nullptr,
+            nullptr
+        );
+
+        CloseHandle(hFile);
+    }
+
+    // Дальше пусть процесс падает как обычно — но дамп уже сохранён
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+extern "C" __declspec(dllexport)
+void install_crash_dump_handler()
+{
+    if (g_installed.exchange(true)) return;
+    AddVectoredExceptionHandler(1, VectoredHandler);
+}
+#endif
+
+int init_sweep_listener() {
+#ifdef _WIN32
+    //install_crash_dump_handler();
+#endif
+    _putenv("UHD_LOG_LEVEL=off");
+    _putenv("UHD_LOG_CONSOLE_LEVEL=off");
+    _putenv("UHD_LOG_FILE_LEVEL=off");
+    //uhd::set_thread_priority_safe();
+    std::cout << "UHD version: " << uhd::get_version_string() << "\n";
+    std::cout << "Creating USRP...\n";
+    try {
+        usrp = uhd::usrp::multi_usrp::make(cfg.args);
+    } catch (const std::exception& e) {
+        std::cerr << "[C++] Error loading usrp module" << std::endl;
+        std::cerr << e.what() << std::endl;
+        std::string msg = e.what();
+        if (msg.find("No device") != std::string::npos) {
+            return -1;
+        }
+        return -2;
+    }
+    return 0;
 }
 
 void discard_samples(uhd::rx_streamer::sptr rx_stream, std::vector<std::complex<float>>& buff, size_t num_to_discard) {
     size_t discarded = 0;
     while (discarded < num_to_discard && !g_stop.load()) {
         uhd::rx_metadata_t md;
-        const size_t want = std::min(buff.size(), num_to_discard - discarded);
+        const size_t want = (buff.size()< num_to_discard - discarded)? buff.size() : num_to_discard - discarded;
         const size_t got = rx_stream->recv(buff.data(), want, md, 0.5, false);
 
         if (md.error_code == uhd::rx_metadata_t::ERROR_CODE_NONE) {
@@ -46,7 +121,7 @@ bool capture_window(uhd::rx_streamer::sptr rx_stream, std::vector<std::complex<f
 
     while (filled < N && !g_stop.load()) {
         uhd::rx_metadata_t md;
-        const size_t want = std::min(tmp_buff.size(), N - filled);
+        const size_t want = (tmp_buff.size() < N - filled)? tmp_buff.size():  N - filled;
         const size_t got = rx_stream->recv(tmp_buff.data(), want, md, 0.5, false);
 
         if (md.error_code == uhd::rx_metadata_t::ERROR_CODE_NONE) {
@@ -153,11 +228,11 @@ bool get_one_sweep(double start_hz, double end_hz, int NFFT, const double df, co
     return true;
 }
 
-void start_sweep_listening(double start_hz, double end_hz, int NFFT, double gain_db)
+void start_sweep_listening(double start_hz, double end_hz, int NFFT, double gain_db, usrp_fft_power_callback_t callback)
 {
     double guard_hz = 3e6;
     double step_hz  = 0.0; // 0 => step = usable_bw
-    const double df = cfg.rate_hz / double(NFFT);
+    const double fft_bin_width_hz = cfg.rate_hz / double(NFFT);
     const double discard_ms = 2.0;
     const size_t discard_samps = static_cast<size_t>(cfg.rate_hz * (discard_ms / 1000.0));
     prev_center = std::numeric_limits<double>::quiet_NaN();;
@@ -203,19 +278,24 @@ void start_sweep_listening(double start_hz, double end_hz, int NFFT, double gain
     std::cout << "Plan: " << plan_sweep.steps.size()
           << " centers, usable_bw=" << plan_sweep.usable_bw_hz/1e6 << " MHz\n";
 
-    const size_t expected_bins = size_t(std::ceil((end_hz - start_hz) / df)) + 4;
+    const size_t expected_bins = size_t(std::ceil((end_hz - start_hz) / fft_bin_width_hz)) + 4;
+    SweepData sweep_data(expected_bins);
     while (!g_stop.load()) {
-        SweepData sweep_data(expected_bins);
+        sweep_data.reset();
         using clock = std::chrono::steady_clock;
         auto t_sweep0 = clock::now();
 
-        if (!get_one_sweep(start_hz, end_hz, NFFT, df, discard_samps, hann, fft_in, fft_out, plan, rx_stream, plan_sweep, sweep_data)) {
+        if (!get_one_sweep(start_hz, end_hz, NFFT, fft_bin_width_hz, discard_samps, hann, fft_in, fft_out, plan, rx_stream, plan_sweep, sweep_data)) {
             /*fftwf_destroy_plan(plan);
             return;*/
         }
         auto t_sweep1 = clock::now();
         double sweep_ms = std::chrono::duration<double, std::milli>(t_sweep1 - t_sweep0).count();
         std::cout << "Sweep total: " << sweep_ms << " ms\n";
+        if (callback) {
+            callback(1, sweep_data.fullband_freq_hz.size(), sweep_data.fullband_freq_hz.data(),
+                fft_bin_width_hz, sweep_data.fullband_db.data());
+        }
     }
     uhd::stream_cmd_t stop_cmd(uhd::stream_cmd_t::STREAM_MODE_STOP_CONTINUOUS);
     rx_stream->issue_stream_cmd(stop_cmd);

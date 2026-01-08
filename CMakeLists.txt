@@ -14,8 +14,14 @@ add_executable(usrp_reader main.cpp
         usrp_sweep_plan.h
         usrp_config.h)
 add_library(usrp-sweep SHARED
-        usrp_sweep.cpp
-        usrp_sweep.h
+        usrp_sweep_lib.cpp
+        usrp_sweep_lib.h
+        usrp_sweep_listener.cpp
+        usrp_sweep_listener.h
+        usrp_sweep_plan.cpp
+        usrp_sweep_plan.h
+        usrp_config.h
+        jna_callback.h
 )
 
 #if(MSVC)
@@ -26,7 +32,9 @@ add_library(usrp-sweep SHARED
 
 set(UHD_ROOT "C:/Program Files/UHD" CACHE PATH "Path to UHD install")
 
-
+if (WIN32)
+    target_link_libraries(usrp-sweep PRIVATE Dbghelp)
+endif()
 
 if(UNIX AND NOT APPLE)
     set_target_properties(usrp-sweep PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -44,12 +52,17 @@ if(WIN32)
 endif()
 
 # UHD вручную
+target_include_directories(usrp-sweep PRIVATE "${UHD_ROOT}/include")
+target_link_directories(usrp-sweep PRIVATE "${UHD_ROOT}/lib")
+target_link_libraries(usrp-sweep PRIVATE uhd)
+
 target_include_directories(usrp_reader PRIVATE "${UHD_ROOT}/include")
 target_link_directories(usrp_reader PRIVATE "${UHD_ROOT}/lib")
 target_link_libraries(usrp_reader PRIVATE uhd)
 
 # Boost (нужен для headers UHD)
 find_package(Boost REQUIRED)
+target_link_libraries(usrp-sweep PRIVATE Boost::boost)
 target_link_libraries(usrp_reader PRIVATE Boost::boost)
 
 find_package(FFTW3 CONFIG REQUIRED)
@@ -57,8 +70,10 @@ find_package(FFTW3 CONFIG REQUIRED)
 find_package(FFTW3f CONFIG REQUIRED)
 
 if(TARGET FFTW3::fftw3f)
+    target_link_libraries(usrp-sweep PRIVATE FFTW3::fftw3f)
     target_link_libraries(usrp_reader PRIVATE FFTW3::fftw3f)
 elseif(TARGET FFTW3f::fftw3f)
+    target_link_libraries(usrp-sweep PRIVATE FFTW3f::fftw3f)
     target_link_libraries(usrp_reader PRIVATE FFTW3f::fftw3f)
 else()
     message(FATAL_ERROR "FFTW float target not found (need fftw3f).")

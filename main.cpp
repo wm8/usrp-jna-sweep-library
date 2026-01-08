@@ -20,7 +20,7 @@ int main() {
 
     using clock = std::chrono::steady_clock;
     auto t_sweep0 = clock::now();
-    start_sweep_listening(start_hz, end_hz, NFFT, 0);
+    start_sweep_listening(start_hz, end_hz, NFFT, 0, nullptr);
 
     auto t_sweep1 = clock::now();
     double sweep_ms = std::chrono::duration<double, std::milli>(t_sweep1 - t_sweep0).count();

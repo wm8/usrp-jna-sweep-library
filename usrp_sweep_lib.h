@@ -32,20 +32,15 @@ extern "C" {
   );
 
   // Init (optional)
-  ADDAPI void ADDCALL usrp_sweep_lib_init(void);
+  ADDAPI int ADDCALL usrp_sweep_lib_init(void);
 
   // Start sweep loop (returns 0 on success, non-zero on error)
   ADDAPI int  ADDCALL usrp_sweep_lib_start(
-      usrp_fft_power_callback_t cb,
-      int32_t freq_min,
-      int32_t freq_max,
-      int32_t fft_bin_width,
-      int32_t num_samples,
-      int32_t lna_gain,
-      int32_t vga_gain,
-      int32_t antennaPowerEnable,
-      int32_t enableAntennaLNA,
-      const char* serial_number
+    usrp_fft_power_callback_t callback,
+    double freq_min,
+    double freq_max,
+    int NFFT,
+    double gain_db
   );
 
   // Stop sweep loop
