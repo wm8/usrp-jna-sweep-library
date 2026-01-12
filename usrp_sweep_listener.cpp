@@ -150,6 +150,7 @@ bool get_one_sweep(double start_hz, double end_hz, int NFFT, const double df, co
     SweepPlan& plan_sweep, SweepData& sweep_data) {
 
     std::vector<std::complex<float>> window;
+    //TODO: вынести в метод выше и передавать по ссылке (меньше memory allocation)
     std::vector<std::complex<float>> tmp_buff(NFFT);
 
     for (size_t si = 0; si < plan_sweep.steps.size() && !g_stop.load(); si++) {
@@ -165,13 +166,15 @@ bool get_one_sweep(double start_hz, double end_hz, int NFFT, const double df, co
             // Tune
             usrp->set_rx_freq(uhd::tune_request_t(center), cfg.channel);
 
-            // Discard переходных
+            // Discard переходных значений
+            //TODO: исправить ожидание более чем ожмдаемые 2 мс (если закоментировать - работает быстрее)
             discard_samples(rx_stream, tmp_buff, discard_samps);
             prev_center = step.center_hz;
         }
         auto tune_time_end = clock::now();
 
         // Накопление мощности (для M усреднений)
+        //TODO: вынести в метод выше и передавать по ссылке (меньше memory allocation)
         std::vector<float> p_sum(NFFT, 0.0f);
 
         for (size_t m = 0; m < M; m++) {
@@ -259,7 +262,7 @@ void start_sweep_listening(double start_hz, double end_hz, int NFFT, double gain
 
     usrp->set_rx_rate(cfg.rate_hz, cfg.channel);
     if (cfg.bw_hz > 0) usrp->set_rx_bandwidth(cfg.bw_hz, cfg.channel);
-    if (gain_db != 0) {
+    if (gain_db >= 0) {
         usrp->set_rx_gain(gain_db, cfg.channel);
     } else {
         usrp->set_rx_gain(cfg.gain_db, cfg.channel);
