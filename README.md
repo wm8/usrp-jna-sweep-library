@@ -1,6 +1,5 @@
 ### USRP JNA LIBRARY
 JNA библиотека для взаимодействия с USRP B210
-## Сборка
 ### WINDOWS
 ### Зависимости
 #### 2. Visual Studio 2022 Build Tools
@@ -30,8 +29,16 @@ cd C:\tools\vcpkg
 C:\tools\vcpkg install fftw3:x64-windows
 C:\tools\vcpkg install boost:x64-windows
 ```
+### Сборка
+```
+mkdir build
+cd build
+<CMAKE_EXE_PATH> .. -DCMAKE_TOOLCHAIN_FILE=C:/tools/vcpkg/scripts/buildsystems/vcpkg.cmake
+<CMAKE_EXE_PATH> --build .
+```
 
 ### LINUX
+### Зависимости
 ```
 sudo apt install -y build-essential cmake pkg-config
 sudo apt install -y software-properties-common
@@ -46,3 +53,4 @@ sudo apt install -y libfftw3-dev
 ```
 sudo -E env UHD_IMAGES_DIR=/usr/share/uhd/4.9.0/images uhd_fft -f 100e6 -s 2e6 -g 30
 ```
+
