@@ -145,13 +145,13 @@ bool same_center(double a, double b) {
 }
 
 bool get_one_sweep(double start_hz, double end_hz, int NFFT, const double df, const size_t discard_samps, double scale2,
-    std::vector<float>& hann, std::vector<std::complex<float>>& fft_in,
-    std::vector<std::complex<float>>& fft_out, fftwf_plan& plan, uhd::rx_streamer::sptr& rx_stream,
-    SweepPlan& plan_sweep, SweepData& sweep_data) {
+    std::vector<float>& hann, std::vector<std::complex<float>>& fft_in, std::vector<std::complex<float>>& fft_out,
+    std::vector<std::complex<float>>& tmp_buff, std::vector<float>& p_sum, fftwf_plan& plan,
+    uhd::rx_streamer::sptr& rx_stream, SweepPlan& plan_sweep, SweepData& sweep_data) {
 
     std::vector<std::complex<float>> window;
     //TODO: вынести в метод выше и передавать по ссылке (меньше memory allocation)
-    std::vector<std::complex<float>> tmp_buff(NFFT);
+
 
     for (size_t si = 0; si < plan_sweep.steps.size() && !g_stop.load(); si++) {
         using clock = std::chrono::steady_clock;
@@ -175,7 +175,7 @@ bool get_one_sweep(double start_hz, double end_hz, int NFFT, const double df, co
 
         // Накопление мощности (для M усреднений)
         //TODO: вынести в метод выше и передавать по ссылке (меньше memory allocation)
-        std::vector<float> p_sum(NFFT, 0.0f);
+        p_sum = std::vector(NFFT, 0.0f);
 
         for (size_t m = 0; m < M; m++) {
             if (!capture_window(rx_stream, tmp_buff, window, NFFT)) {
@@ -289,6 +289,9 @@ void start_sweep_listening(double start_hz, double end_hz, int NFFT, double gain
     for (float w : hann) cg += w;
     cg /= float(NFFT);
 
+    std::vector<std::complex<float>> tmp_buff(NFFT);
+    std::vector<float> p_sum(NFFT, 0.0f);
+
     // масштаб для мощности (поскольку ты в power: |FFT|^2)
     const float scale2 = (float(NFFT) * cg) * (float(NFFT) * cg);
     while (!g_stop.load()) {
@@ -296,7 +299,8 @@ void start_sweep_listening(double start_hz, double end_hz, int NFFT, double gain
         using clock = std::chrono::steady_clock;
         auto t_sweep0 = clock::now();
 
-        if (!get_one_sweep(start_hz, end_hz, NFFT, fft_bin_width_hz, discard_samps, scale2, hann, fft_in, fft_out, plan, rx_stream, plan_sweep, sweep_data)) {
+        if (!get_one_sweep(start_hz, end_hz, NFFT, fft_bin_width_hz, discard_samps, scale2, hann,
+            fft_in, fft_out, tmp_buff, p_sum, plan, rx_stream, plan_sweep, sweep_data)) {
             /*fftwf_destroy_plan(plan);
             return;*/
         }
