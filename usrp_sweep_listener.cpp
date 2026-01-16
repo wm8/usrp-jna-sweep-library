@@ -13,7 +13,11 @@ double prev_center = std::numeric_limits<double>::quiet_NaN();
 std::atomic_bool g_stop{false};
 static std::shared_ptr<uhd::usrp::multi_usrp> usrp;
 
-
+#ifdef _WIN32
+#include <windows.h>
+#include <mmsystem.h>
+#pragma comment(lib, "winmm.lib")
+#endif
 
 #ifdef _WIN32
 #include <windows.h>
@@ -59,6 +63,10 @@ static LONG WINAPI VectoredHandler(PEXCEPTION_POINTERS ep)
 
     // Дальше пусть процесс падает как обычно — но дамп уже сохранён
     return EXCEPTION_CONTINUE_SEARCH;
+}
+
+long long ms(std::chrono::time_point<std::chrono::steady_clock>& t0, std::chrono::time_point<std::chrono::steady_clock>& t1) {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
 }
 
 extern "C" __declspec(dllexport)
@@ -144,10 +152,38 @@ bool same_center(double a, double b) {
     return std::abs(a - b) < 0.5; // 0.5 Hz допуск
 }
 
+
+double drain_now(uhd::rx_streamer::sptr rx, std::vector<std::complex<float>>& buff)
+{
+    uhd::rx_metadata_t md;
+    double samps = 0;
+    size_t iters = 0;
+    while (true) {
+        size_t got = rx->recv(buff.data(), buff.size(), md, 0.0, false);
+        iters++;
+        samps += got;
+        if (got == 0 && md.error_code == uhd::rx_metadata_t::ERROR_CODE_TIMEOUT) break;
+    }
+    return (samps) / cfg.rate_hz;
+}
+
+void discard_for_us(uhd::rx_streamer::sptr rx,
+                    std::vector<std::complex<float>>& buff,
+                    std::chrono::microseconds dur)
+{
+    auto deadline = std::chrono::steady_clock::now() + dur;
+    uhd::rx_metadata_t md;
+    const size_t n = std::min<size_t>(buff.size(), 2048);
+    while (std::chrono::steady_clock::now() < deadline) {
+        rx->recv(buff.data(), n, md, 0.001, false);
+        // опционально: std::this_thread::yield();
+    }
+}
+
 bool get_one_sweep(double start_hz, double end_hz, int NFFT, const double df, const size_t discard_samps, double scale2,
     std::vector<float>& hann, std::vector<std::complex<float>>& fft_in, std::vector<std::complex<float>>& fft_out,
-    std::vector<std::complex<float>>& tmp_buff, std::vector<float>& p_sum, fftwf_plan& plan,
-    uhd::rx_streamer::sptr& rx_stream, SweepPlan& plan_sweep, SweepData& sweep_data) {
+    std::vector<std::complex<float>>& tmp_buff, std::vector<float>& p_sum, std::vector<std::complex<float>>& big_tmp_buff,
+    fftwf_plan& plan, uhd::rx_streamer::sptr& rx_stream, SweepPlan& plan_sweep, SweepData& sweep_data) {
 
     std::vector<std::complex<float>> window;
     //TODO: вынести в метод выше и передавать по ссылке (меньше memory allocation)
@@ -161,21 +197,31 @@ bool get_one_sweep(double start_hz, double end_hz, int NFFT, const double df, co
         const double center = step.center_hz;
         // Check if center is not same as previous
         auto tune_time_start = clock::now();
+        std::chrono::time_point<std::chrono::steady_clock> t1, t2, t3;
+        double t1_1 = -1, t3_1 = -1;
+        std::chrono::microseconds dur(2000);
         if (!(std::isfinite(prev_center) && same_center(step.center_hz, prev_center)))
         {
             // Tune
+            const auto& center = step.center_hz;
             usrp->set_rx_freq(uhd::tune_request_t(center), cfg.channel);
-
+            t1 = clock::now();
+            t1_1 = drain_now(rx_stream, big_tmp_buff);
+            t2 = clock::now();
             // Discard переходных значений
             //TODO: исправить ожидание более чем ожмдаемые 2 мс (если закоментировать - работает быстрее)
-            discard_samples(rx_stream, tmp_buff, discard_samps);
+            discard_for_us(rx_stream, big_tmp_buff, dur);
+            t3 = clock::now();
+
+            t3_1 = drain_now(rx_stream, big_tmp_buff);
+            //tune_dsp_only(lo, center);
             prev_center = step.center_hz;
         }
         auto tune_time_end = clock::now();
 
         // Накопление мощности (для M усреднений)
         //TODO: вынести в метод выше и передавать по ссылке (меньше memory allocation)
-        p_sum = std::vector(NFFT, 0.0f);
+        std::fill(p_sum.begin(), p_sum.end(), 0.0f);
 
         for (size_t m = 0; m < M; m++) {
             if (!capture_window(rx_stream, tmp_buff, window, NFFT)) {
@@ -223,17 +269,30 @@ bool get_one_sweep(double start_hz, double end_hz, int NFFT, const double df, co
             sweep_data.fullband_freq_hz.push_back(f_hz);
         }
         auto t_sweep1 = clock::now();
-        double sweep_ms = std::chrono::duration<double, std::milli>(t_sweep1 - t_sweep0).count();
-        double tune_ms = std::chrono::duration<double, std::milli>(tune_time_end - tune_time_start).count();
-        std::cout << "Center " << (center/1e6) << " MHz -> appended "
-            << (step.ks_end - ks_begin) << " bins, fullband now "
-            << sweep_data.fullband_db.size() << " bins for " << sweep_ms << " ms (tune time: " << tune_ms << " ms)\n";
+        std::cout
+             << "target=" << center/1e6 << "Mhz, "
+             << "set_rx_freq=" << ms(tune_time_start,t1) << " ms, "
+             << "first drain_now=" << ms(t1,t2) << " ms, "
+             << "calculated first drain_now=" << t1_1 << " ms, "
+             << "2 ms sleep=" << ms(t2,t3) << " ms, "
+             << "second drain_now=" << ms(t3, tune_time_end) << " ms, "
+             << "calculated second drain_now=" << t3_1 << " ms, "
+             << "total tune=" << ms(tune_time_start, tune_time_end) << " ms, "
+             << "total step=" << ms(t_sweep0, t_sweep1) << " ms\n";
+        // std::cout << "Center " << (center/1e6) << " MHz -> appended "
+        //     << (step.ks_end - ks_begin) << " bins, fullband now "
+        //     << sweep_data.fullband_db.size() << " bins for " << sweep_ms << " ms (tune time: " << tune_ms << " ms)\n";
     }
     return true;
 }
 
 void start_sweep_listening(double start_hz, double end_hz, int NFFT, double gain_db, usrp_fft_power_callback_t callback)
 {
+#ifdef _WIN32
+    timeBeginPeriod(1);                 // 1 ms timer resolution
+    SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+#endif
     g_stop.store(false);
     double guard_hz = 3e6;
     double step_hz  = 0.0; // 0 => step = usable_bw
@@ -290,6 +349,7 @@ void start_sweep_listening(double start_hz, double end_hz, int NFFT, double gain
     cg /= float(NFFT);
 
     std::vector<std::complex<float>> tmp_buff(NFFT);
+    std::vector<std::complex<float>> big_tmp_buff(6*NFFT);
     std::vector<float> p_sum(NFFT, 0.0f);
 
     // масштаб для мощности (поскольку ты в power: |FFT|^2)
@@ -300,7 +360,7 @@ void start_sweep_listening(double start_hz, double end_hz, int NFFT, double gain
         auto t_sweep0 = clock::now();
 
         if (!get_one_sweep(start_hz, end_hz, NFFT, fft_bin_width_hz, discard_samps, scale2, hann,
-            fft_in, fft_out, tmp_buff, p_sum, plan, rx_stream, plan_sweep, sweep_data)) {
+            fft_in, fft_out, tmp_buff, p_sum, big_tmp_buff, plan, rx_stream, plan_sweep, sweep_data)) {
             /*fftwf_destroy_plan(plan);
             return;*/
         }
@@ -316,6 +376,9 @@ void start_sweep_listening(double start_hz, double end_hz, int NFFT, double gain
     rx_stream->issue_stream_cmd(stop_cmd);
 
     fftwf_destroy_plan(plan);
+#ifdef _WIN32
+    timeEndPeriod(1);
+#endif
 }
 
 void stop_sweep_listening()
