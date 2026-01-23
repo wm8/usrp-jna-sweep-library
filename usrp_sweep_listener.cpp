@@ -164,7 +164,7 @@ double drain_now(uhd::rx_streamer::sptr rx, std::vector<std::complex<float>>& bu
         samps += got;
         if (got == 0 && md.error_code == uhd::rx_metadata_t::ERROR_CODE_TIMEOUT) break;
     }
-    return (samps) / cfg.rate_hz;
+    return (samps*1000.0) / cfg.rate_hz;
 }
 
 void discard_for_us(uhd::rx_streamer::sptr rx,
@@ -180,14 +180,28 @@ void discard_for_us(uhd::rx_streamer::sptr rx,
     }
 }
 
+void tune_lo_and_dsp(uhd::usrp::multi_usrp::sptr usrp, size_t chan,
+                     double lo_hz, double target_center_hz)
+{
+    uhd::tune_request_t tr;
+    tr.target_freq = target_center_hz;
+
+    tr.rf_freq_policy = uhd::tune_request_t::POLICY_MANUAL;
+    tr.rf_freq = lo_hz;
+
+    tr.dsp_freq_policy = uhd::tune_request_t::POLICY_MANUAL;
+    tr.dsp_freq = target_center_hz - lo_hz; // обычно ±25 MHz в вашей схеме
+
+    usrp->set_rx_freq(tr, chan);
+}
+
+
 bool get_one_sweep(double start_hz, double end_hz, int NFFT, const double df, const size_t discard_samps, double scale2,
     std::vector<float>& hann, std::vector<std::complex<float>>& fft_in, std::vector<std::complex<float>>& fft_out,
     std::vector<std::complex<float>>& tmp_buff, std::vector<float>& p_sum, std::vector<std::complex<float>>& big_tmp_buff,
     fftwf_plan& plan, uhd::rx_streamer::sptr& rx_stream, SweepPlan& plan_sweep, SweepData& sweep_data) {
 
     std::vector<std::complex<float>> window;
-    //TODO: вынести в метод выше и передавать по ссылке (меньше memory allocation)
-
 
     for (size_t si = 0; si < plan_sweep.steps.size() && !g_stop.load(); si++) {
         using clock = std::chrono::steady_clock;
@@ -204,12 +218,13 @@ bool get_one_sweep(double start_hz, double end_hz, int NFFT, const double df, co
         {
             // Tune
             const auto& center = step.center_hz;
+            //todo попробовать тюнить не только по времени
             usrp->set_rx_freq(uhd::tune_request_t(center), cfg.channel);
             t1 = clock::now();
             t1_1 = drain_now(rx_stream, big_tmp_buff);
             t2 = clock::now();
             // Discard переходных значений
-            //TODO: исправить ожидание более чем ожмдаемые 2 мс (если закоментировать - работает быстрее)
+            //TODO: попробовать сократить время по максимуму
             discard_for_us(rx_stream, big_tmp_buff, dur);
             t3 = clock::now();
 
@@ -220,7 +235,6 @@ bool get_one_sweep(double start_hz, double end_hz, int NFFT, const double df, co
         auto tune_time_end = clock::now();
 
         // Накопление мощности (для M усреднений)
-        //TODO: вынести в метод выше и передавать по ссылке (меньше memory allocation)
         std::fill(p_sum.begin(), p_sum.end(), 0.0f);
 
         for (size_t m = 0; m < M; m++) {
